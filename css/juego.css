@@ -420,3 +420,38 @@
 @media (orientation: portrait) and (max-width: 900px) {
   #dw-rotate-overlay { display: flex; }
 }
+
+/* ---------- Teclado en pantalla para el mando (nombre del puntaje) ---------- */
+#dw-kb { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 10px auto 12px; }
+.dw-kb-row { display: flex; gap: 4px; justify-content: center; }
+.dw-key {
+  font-family: 'Share Tech Mono', monospace;
+  font-weight: 700;
+  font-size: clamp(12px, 2.2vh, 18px);
+  width: clamp(26px, 4.6vh, 44px);
+  height: clamp(26px, 4.6vh, 44px);
+  padding: 0;
+  color: var(--dw-bone);
+  background: #100c08;
+  border: 2px solid var(--dw-rust-dim);
+  cursor: pointer;
+  transition: transform 80ms ease, background 120ms ease;
+}
+.dw-key.dw-key-wide { width: auto; padding: 0 clamp(14px, 2.4vh, 26px); letter-spacing: 1px; }
+.dw-key:hover { border-color: var(--dw-rust); }
+.dw-key:active { transform: translateY(1px); }
+.dw-key.dw-gp-focus {
+  background: var(--dw-rust);
+  color: #10100c;
+  border-color: var(--dw-bone);
+  transform: scale(1.12);
+  box-shadow: 0 0 14px #b33a1acc;
+  position: relative;
+  z-index: 1;
+}
+.dw-kb-hint { font-family: 'Share Tech Mono', monospace; font-size: clamp(10px, 1.6vh, 13px); color: var(--dw-bone); opacity: .7; margin-top: 4px; }
+
+/* Con el teclado visible, la pantalla final se compacta para que entre completa */
+#dw-overlay-end.dw-kb-on { gap: 8px; padding: 2.5% 4%; }
+#dw-overlay-end.dw-kb-on .dw-title { font-size: clamp(22px, 4.4vh, 40px); }
+#dw-overlay-end.dw-kb-on .dw-score-breakdown { font-size: clamp(10px, 1.7vh, 13px); line-height: 1.5; padding: 8px 18px; }

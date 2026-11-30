@@ -10,6 +10,9 @@
   const GAMEPAD_ROT_SPEED = 2.0;   // rad/seg a stick derecho al fondo
   const GAMEPAD_DEADZONE = 0.18;
   const GAMEPAD_TRIGGER_THRESHOLD = 0.4;
+  const GAMEPAD_MENU_STICK = 0.6;      // cuánto hay que empujar el stick para mover el cursor de los menús
+  const GP_MENU_REPEAT_DELAY = 380;    // ms antes de empezar a repetir al mantener apretada una dirección
+  const GP_MENU_REPEAT_EVERY = 130;    // ms entre repeticiones
   const TOUCH_ROT_SENS = 0.0055;
   const TOUCH_JOYSTICK_MAX = 46;    // radio (px, en pantalla) del stick virtual
   const PLAYER_RADIUS = 0.22;
@@ -701,6 +704,7 @@
     });
     container.querySelector("#dw-btn-save").addEventListener("click", onSaveScore);
     container.querySelector("#dw-btn-retry").addEventListener("click", startLevel);
+    buildGamepadKeyboard(container);
 
     canvas.addEventListener("click", onCanvasClick);
     document.addEventListener("keydown", (e) => {
@@ -890,7 +894,8 @@
   }
 
     /* ---------------- Menús con el mando: cruceta para moverse + X para elegir ---------------- */
-  let gpMenuFocus = null;   // botón donde está el "cursor" del mando
+  let gpMenuFocus = null;
+  let gpMenuRepeatAt = [];   // cuándo toca la próxima repetición de cada dirección (para mantener apretado)   // botón donde está el "cursor" del mando
   let gpMenuPrev = [];      // botones apretados en el frame anterior (para detectar el momento en que se aprietan)
 
   function gpMenuSetFocus(el) {
@@ -927,9 +932,26 @@
   function pollGamepadMenu() {
     const gp = getActiveGamepad();
     const pressed = gp ? gp.buttons.map((b) => b.pressed || b.value > GAMEPAD_TRIGGER_THRESHOLD) : [];
+    // El stick izquierdo también mueve el cursor, como si fuera la cruceta
+    if (gp) {
+      const sx = gp.axes[0] || 0, sy = gp.axes[1] || 0;
+      if (sy < -GAMEPAD_MENU_STICK) pressed[12] = true;
+      if (sy > GAMEPAD_MENU_STICK) pressed[13] = true;
+      if (sx < -GAMEPAD_MENU_STICK) pressed[14] = true;
+      if (sx > GAMEPAD_MENU_STICK) pressed[15] = true;
+    }
     const prev = gpMenuPrev;
     gpMenuPrev = pressed;
+    const now = performance.now();
     const justPressed = (i) => !!pressed[i] && !prev[i];
+    // Direcciones: si se mantienen apretadas se repiten (sirve para cruzar el teclado en pantalla).
+    // Si ya venían apretadas antes de que apareciera la pantalla (ej. caminando), no disparan de golpe.
+    const dirStep = (i) => {
+      if (!pressed[i]) { gpMenuRepeatAt[i] = 0; return false; }
+      if (!prev[i] || !gpMenuRepeatAt[i]) { gpMenuRepeatAt[i] = now + GP_MENU_REPEAT_DELAY; return !prev[i]; }
+      if (now >= gpMenuRepeatAt[i]) { gpMenuRepeatAt[i] = now + GP_MENU_REPEAT_EVERY; return true; }
+      return false;
+    };
 
     // Solo con una pantalla de menú a la vista y habiendo elegido jugar con mando. En la pantalla
     // "¿Cómo querés jugar?" anda siempre, para poder elegir "Mando" con el propio mando.
@@ -947,6 +969,7 @@
       // Al entrar a una pantalla, el cursor arranca en lo que ya estaba elegido o en el botón principal
       gpMenuSetFocus(
         (overlay === overlayControlSelect && overlay.querySelector("#dw-opt-gamepad"))
+        || (overlay === overlayEnd && list.find((b) => b.dataset.k === "A"))
         || overlay.querySelector(".dw-selected")
         || list.find((b) => !b.classList.contains("dw-secondary"))
         || list[0]
@@ -955,9 +978,63 @@
 
     // Cruceta: 12 arriba, 13 abajo, 14 izquierda, 15 derecha. X (botón 0): elegir.
     [[12, "up"], [13, "down"], [14, "left"], [15, "right"]].forEach(([i, dir]) => {
-      if (justPressed(i)) gpMenuMove(dir, list);
+            if (dirStep(i)) gpMenuMove(dir, list);
     });
     if (justPressed(0) && gpMenuFocus) gpMenuFocus.click();
+
+    // Con el teclado en pantalla a la vista: ◻ borra, △ pone un espacio, START guarda el puntaje
+    const kbEl = document.getElementById("dw-kb");
+    if (overlay === overlayEnd && kbEl && kbEl.offsetParent !== null) {
+      if (justPressed(2)) gpKbPress("DEL");
+      if (justPressed(3)) gpKbPress("SPACE");
+      if (justPressed(9)) onSaveScore();
+    }
+  }
+
+  /* ---------------- Teclado en pantalla para escribir el nombre con el mando ---------------- */
+  const GP_KB_ROWS = ["1234567890", "QWERTYUIOP", "ASDFGHJKLÑ", "ZXCVBNM.-_"];
+
+  function gpKbPress(k) {
+    const input = document.getElementById("dw-name-input");
+    if (!input) return;
+    const v = input.value;
+    if (k === "DEL") input.value = v.slice(0, -1);
+    else if (k === "SPACE") { if (v && !v.endsWith(" ") && v.length < 16) input.value = v + " "; }
+    else if (v.length < 16) input.value = v + k;
+  }
+
+  function buildGamepadKeyboard(container) {
+    const input = container.querySelector("#dw-name-input");
+    if (!input) return;
+    const kb = document.createElement("div");
+    kb.id = "dw-kb";
+    kb.className = "dw-hidden";   // solo se muestra si se juega con mando (ver showEndScreen)
+
+    const makeKey = (k, label, extraClass) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "dw-key" + (extraClass ? " " + extraClass : "");
+      b.dataset.k = k;
+      b.textContent = label;
+      b.addEventListener("click", () => gpKbPress(k));
+      return b;
+    };
+    const makeRow = () => { const r = document.createElement("div"); r.className = "dw-kb-row"; kb.appendChild(r); return r; };
+
+    GP_KB_ROWS.forEach((chars) => {
+      const row = makeRow();
+      chars.split("").forEach((ch) => row.appendChild(makeKey(ch, ch)));
+    });
+    const last = makeRow();
+    last.appendChild(makeKey("SPACE", "ESPACIO", "dw-key-wide"));
+    last.appendChild(makeKey("DEL", "BORRAR", "dw-key-wide"));
+
+    const hint = document.createElement("div");
+    hint.className = "dw-kb-hint";
+    hint.textContent = "✕ elegir · ◻ borrar · △ espacio · START guardar";
+    kb.appendChild(hint);
+
+    input.insertAdjacentElement("afterend", kb);
   }
 
   /* ---------------- Controles táctiles (celular) ---------------- */
@@ -1458,6 +1535,10 @@
 
     overlayEnd.classList.remove("dw-hidden");
     document.getElementById("dw-name-input").value = "";
+    const kbOn = won && controlScheme === "gamepad";   // teclado en pantalla solo si se juega con mando
+    const kbEl = document.getElementById("dw-kb");
+    if (kbEl) kbEl.classList.toggle("dw-hidden", !kbOn);
+    overlayEnd.classList.toggle("dw-kb-on", kbOn);
     elTouchControls.classList.add("dw-hidden");
     resetTouchState();
   }
