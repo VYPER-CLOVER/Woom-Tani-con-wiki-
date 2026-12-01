@@ -107,6 +107,7 @@
     imp_walk: "../assets/enemigos/imp_walk.png",
     imp_attack: "../assets/enemigos/imp_attack.png",
     imp_hit: "../assets/enemigos/imp_hit.png",
+    papubala: "../assets/enemigos/papubala.png",
     ammo: "../assets/objetos/ammo.png",
     armor: "../assets/objetos/armor.png",
     health: "../assets/objetos/health.png",
@@ -269,8 +270,10 @@
 
   /* ---------------- Entidades ---------------- */
   let enemies = [];
+  let projectiles = []; // balas del imp
   let items = [];
     function buildEntities() {
+    projectiles = [];
     enemies = [
       mkEnemy(18.5, 4.5, "zombie"),  // sala B
       mkEnemy(22.5, 6.5, "zombie"),  // sala B
@@ -1436,6 +1439,7 @@
     }
 
     updateEnemies(dt);
+    updateProjectiles(dt);
     updateItems();
     updateDoors(dt);
     checkNearFinish();
@@ -1463,12 +1467,31 @@
           if (en.attackCooldown <= 0) {
             en.attackCooldown = en.attackInterval;
             en.attackTimer = 0.35;
-            damagePlayer(en.dmg);
+            if (en.kind === "imp") {
+              // el imp dispara una papubala hacia el jugador
+              projectiles.push({ x: en.x, y: en.y, vx: (dx / dist) * 4, vy: (dy / dist) * 4, dmg: en.dmg, life: 4 });
+            } else {
+              damagePlayer(en.dmg);
+            }
           }
         }
       } else {
         en.chasing = false;
       }
+    });
+  }
+
+  function updateProjectiles(dt) {
+    projectiles = projectiles.filter((p) => {
+      p.life -= dt;
+      if (p.life <= 0) return false;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      if (!walkableWorld(p.x, p.y, 0.05)) return false; // choca con pared/puerta
+      if (Math.hypot(player.x - p.x, player.y - p.y) < 0.4) {
+        damagePlayer(p.dmg);
+        return false;
+      }
+      return true;
     });
   }
 
@@ -1737,6 +1760,9 @@
     enemies.forEach((e) => {
       if (e.alive) drawables.push({ x: e.x, y: e.y, img: assets[getEnemyAssetKey(e)], scale: 1, vOffset: 0, fallback: e.kind === "imp" ? "#8f371a" : "#4a5a2f" });
     });
+    projectiles.forEach((p) => {
+      drawables.push({ x: p.x, y: p.y, img: assets.papubala, scale: 0.45, vOffset: 0.05, aspect: 0.75, fallback: "#ff6a00" });
+    });
     items.forEach((it) => {
       if (!it.taken) drawables.push({ x: it.x, y: it.y, img: assets[it.type === "secret" ? "secret_item" : it.type], scale: it.type === "secret" ? 0.4 : 0.5, vOffset: 0.28, fallback: "#d4b23c" });
     });
@@ -1752,7 +1778,7 @@
       const spriteScreenX = Math.floor((W / 2) * (1 + transformX / transformY));
       //femboys
       const spriteHeight = Math.abs(Math.floor((H / transformY) * sp.scale));
-      const spriteWidth = spriteHeight;
+      const spriteWidth = Math.floor(spriteHeight * (sp.aspect || 1));
       if (spriteHeight <= 0 || spriteHeight > 3000) return;
       const drawStartY = Math.floor(-spriteHeight / 2 + H / 2 + sp.vOffset * (H / transformY));
       const drawStartX = Math.floor(spriteScreenX - spriteWidth / 2);
